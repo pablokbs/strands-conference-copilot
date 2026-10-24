@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib.util
 import json
 import unittest
+import tempfile
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +26,7 @@ def _load(name: str, path: Path):
 
 adapter = _load("sessionize_adapter", ADAPTER_PATH)
 conference_data = _load("conference_data", DATA_PATH)
+refresh = _load("refresh_sessionize", ROOT / "04-multi-conference" / "refresh_sessionize.py")
 
 
 class SessionizeAdapterTests(unittest.TestCase):
@@ -98,6 +101,16 @@ class SessionizeAdapterTests(unittest.TestCase):
         self.assertEqual(snapshot["sessions"][0]["track"], "Track 1")
         self.assertEqual(snapshot["speakers"][0]["full_name"], "Ana G")
 
+    def test_grouped_category_items_resolve_session_track(self) -> None:
+        snapshot = adapter.build_snapshot(
+            {"sessions": [{"id": "1", "categoryItems": [42]}]},
+            raw_categories=[{"id": 10, "title": "Tracks", "items": [
+                {"id": 42, "name": "Security"}
+            ]}],
+        )
+        self.assertEqual(snapshot["sessions"][0]["track"], "Security")
+        self.assertEqual(snapshot["categories"][0]["id"], 42)
+
 
 class MultiConferenceLoaderTests(unittest.TestCase):
     """Verify the multi-conference loader and search utilities."""
@@ -146,11 +159,11 @@ class MultiConferenceLoaderTests(unittest.TestCase):
     def test_search_filters_by_track(self) -> None:
         results = conference_data.search_sessions(
             conference_id="kubecon-na-2026",
-            track="General",
+            track="Security",
         )
         self.assertGreater(len(results), 0)
         for session in results:
-            self.assertEqual(session["track"], "General")
+            self.assertEqual(session["track"], "Security")
 
     def test_search_across_all_conferences(self) -> None:
         # When conference_id is None, should return results from both.
@@ -189,6 +202,30 @@ class RefreshScriptTests(unittest.TestCase):
     """Verify refresh_sessionize.py --check-only mode."""
 
     SNAPSHOT = ROOT / "data" / "kubecon-na-2026.json"
+
+    def test_incomplete_response_preserves_existing_snapshot(self) -> None:
+        for payload in ({"sessions": []}, {"sessions": [
+            {"id": "1", "speakers": ["missing"]}
+        ]}):
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as directory:
+                snapshot = Path(directory) / "snapshot.json"
+                snapshot.write_text('{"existing": true}', encoding="utf-8")
+                with patch.object(refresh, "SNAPSHOT", snapshot), patch.object(
+                    refresh, "fetch_json", return_value=payload
+                ), patch("sys.argv", ["refresh_sessionize.py"]):
+                    with self.assertRaises(ValueError):
+                        refresh.main()
+                self.assertEqual(snapshot.read_text(), '{"existing": true}')
+
+    def test_snapshot_speaker_references_have_names(self) -> None:
+        data = json.loads(self.SNAPSHOT.read_text(encoding="utf-8"))
+        speakers = {speaker["id"]: speaker for speaker in data["speakers"]}
+        self.assertTrue(speakers)
+        for session in data["sessions"]:
+            for speaker in session["speakers"]:
+                self.assertIn(speaker["id"], speakers)
+                self.assertTrue(speaker["full_name"].strip())
+                self.assertFalse(speaker["full_name"].startswith("Speaker "))
 
     def test_snapshot_exists_and_has_expected_shape(self) -> None:
         if not self.SNAPSHOT.exists():

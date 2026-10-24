@@ -58,10 +58,11 @@ python 04-multi-conference/agent.py --chat
 
 - Los snapshots son JSON versionados en `data/`. El agente no hace llamadas
   de red en tiempo de ejecución.
-- El endpoint `/api/schedule` de Sessionize devuelve 391+ sesiones y la
-  metadata de categorías. No incluye speakers ni rooms con datos
-  enriquecidos: las speakers llegan como IDs. Se usa el nombre de la
-  categoría como `track`.
+- El endpoint `/api/schedule` de Sessionize devuelve sesiones, perfiles de
+  speakers, salas y categorías agrupadas. El importador resuelve los IDs de
+  speakers y los items de categorías para conservar nombres y tracks.
+  Si falta el nombre de un speaker referenciado, el refresh falla sin
+  reemplazar el snapshot existente.
 - El timezone de KubeCon es `America/Denver`. Los horarios están en hora
   local del evento (Mountain Standard Time).
 - La sesión `1244695` ("When the Agent Lost Its Patience") se usa como

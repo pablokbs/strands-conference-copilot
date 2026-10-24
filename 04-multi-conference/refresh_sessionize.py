@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 import urllib.request
 from pathlib import Path
@@ -13,9 +12,6 @@ SNAPSHOT = ROOT / "data" / "kubecon-na-2026.json"
 
 SCHEDULE_URL = (
     "https://kubecon-cloudnativecon-north-america-2026.sessionize.com/api/schedule"
-)
-DATA_URL = (
-    "https://kubecon-cloudnativecon-north-america-2026.sessionize.com/api/data"
 )
 USER_AGENT = "strands-conference-copilot/0.1"
 
@@ -49,13 +45,25 @@ def main() -> None:
     raw_rooms: list = []
     raw_categories: list = []
 
-    # Speakers / rooms / categories are typically in /api/schedule but may also
-    # be in separate endpoints. Try to extract them from the schedule payload
-    # first, fall back to dedicated endpoints if not present.
+    # The schedule response includes speaker profiles, rooms and grouped categories.
     if isinstance(raw_schedule, dict):
         raw_speakers = raw_schedule.get("speakers", []) or []
         raw_rooms = raw_schedule.get("rooms", []) or []
         raw_categories = raw_schedule.get("categories", []) or []
+
+    if not isinstance(raw_schedule, dict) or not raw_schedule.get("sessions"):
+        raise ValueError("Schedule response has no sessions; existing snapshot preserved")
+    speakers_by_id = {speaker["id"]: speaker for speaker in raw_speakers}
+    for session in raw_schedule["sessions"]:
+        for speaker_id in session.get("speakers", []) or []:
+            speaker = speakers_by_id.get(speaker_id, {})
+            name = speaker.get("fullName") or " ".join(
+                filter(None, (speaker.get("firstName"), speaker.get("lastName")))
+            )
+            if not name.strip():
+                raise ValueError(
+                    f"Missing name for speaker {speaker_id}; existing snapshot preserved"
+                )
 
     # Local import to avoid a hard dependency if the script runs without
     # the adapter module present.

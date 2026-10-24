@@ -88,8 +88,15 @@ def build_snapshot(
         rid = r.get("id")
         if rid is not None:
             rooms_map[rid] = r
+    # The PWA groups category items under questions; session.categoryItems
+    # references the items, not the parent category IDs. Also accept flat data.
+    categories = [
+        item
+        for category in raw_categories or []
+        for item in category.get("items", [category])
+    ]
     categories_map: dict[int, dict] = {}
-    for c in raw_categories or []:
+    for c in categories:
         cid = c.get("id")
         if cid is not None:
             categories_map[cid] = c
@@ -124,7 +131,7 @@ def build_snapshot(
                 "name": c.get("name", f"Category {c.get('id')}"),
                 "description": c.get("description"),
             }
-            for c in (raw_categories or [])
+            for c in categories
         ],
         "sessions": sessions,
     }
